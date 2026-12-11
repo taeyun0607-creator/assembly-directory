@@ -84,6 +84,7 @@ async function main() {
   }
 
   // SNS API 파싱 (일시 오류가 나더라도 기본 의원 목록은 유지)
+  // F_URL: 페이스북, Y_URL: 유튜브
   const snsByMonaCd = new Map();
   const snsByName = new Map();
   try {
@@ -92,10 +93,10 @@ async function main() {
       const snsRows = snsJson?.negnlnyvatsjwocar?.[1]?.row;
       if (Array.isArray(snsRows)) {
         for (const s of snsRows) {
-          const fb = normalizeUrl(s.F_URL);
-          if (!fb) continue;
-          if (s.MONA_CD) snsByMonaCd.set(s.MONA_CD, fb);
-          if (s.HG_NM && !snsByName.has(s.HG_NM)) snsByName.set(s.HG_NM, fb);
+          const sns = { facebook: normalizeUrl(s.F_URL), youtube: normalizeUrl(s.Y_URL) };
+          if (!sns.facebook && !sns.youtube) continue;
+          if (s.MONA_CD) snsByMonaCd.set(s.MONA_CD, sns);
+          if (s.HG_NM && !snsByName.has(s.HG_NM)) snsByName.set(s.HG_NM, sns);
         }
       }
     }
@@ -107,7 +108,7 @@ async function main() {
     .map(m => {
       const monaCd = m.MONA_CD || '';
       const name = m.HG_NM || '';
-      const facebook = (monaCd && snsByMonaCd.get(monaCd)) || snsByName.get(name) || '';
+      const sns = (monaCd && snsByMonaCd.get(monaCd)) || snsByName.get(name) || {};
 
       return {
         monaCd,
@@ -120,7 +121,8 @@ async function main() {
         staff: m.STAFF || '',
         secretary: m.SECRETARY || '',
         secretary2: m.SECRETARY2 || '',
-        facebook
+        facebook: sns.facebook || '',
+        youtube: sns.youtube || ''
       };
     })
     .sort((a, b) => a.name.localeCompare(b.name, 'ko') || a.monaCd.localeCompare(b.monaCd));

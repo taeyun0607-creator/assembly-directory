@@ -22,6 +22,7 @@
     .info { font-size: 14px; color: #444; margin: 4px 0; }
     .tel { display: inline-block; padding: 8px 14px; background: #1a73e8; color: #fff; text-decoration: none; border-radius: 8px; font-weight: bold; font-size: 14px; }
     .tel.fb { background: #1877F2; }
+    .tel.yt { background: #FF0000; }
     #status { text-align: center; color: #666; padding: 20px; }
   </style>
 </head>
@@ -102,22 +103,23 @@
     };
 
     // 3. 정당 및 국회 소속기관·위원회 연락처
+    // youtube: 각 기관 공식 홈페이지에 걸린 유튜브 링크 (2026-12-11 확인). 공식 채널을 못 찾은 곳은 비워 둠.
     const extraContacts = [
       // [정당]
-      { type: "party", name: "더불어민주당 중앙당", sub: "정당", location: "서울 영등포구 국회대로68길 7", tel: "02-2630-0001", note: "국회 본관 원내행정실 별도" },
-      { type: "party", name: "국민의힘 중앙당", sub: "정당", location: "서울 영등포구 국회대로74길 12", tel: "02-6288-0200", note: "국회 본관 원내행정실 별도" },
-      { type: "party", name: "조국혁신당 중앙당", sub: "정당", location: "서울 영등포구 국회대로", tel: "02-780-0410", note: "" },
-      { type: "party", name: "개혁신당 중앙당", sub: "정당", location: "서울 영등포구 국회대로", tel: "02-780-0415", note: "" },
-      { type: "party", name: "진보당 중앙당", sub: "정당", location: "서울 종로구 사직로", tel: "02-761-1333", note: "" },
-      { type: "party", name: "기본소득당 중앙당", sub: "정당", location: "서울 영등포구 국회대로", tel: "02-782-0119", note: "" },
-      { type: "party", name: "사회민주당 중앙당", sub: "정당", location: "서울 영등포구 국회대로", tel: "02-780-0217", note: "" },
+      { type: "party", name: "더불어민주당 중앙당", sub: "정당", location: "서울 영등포구 국회대로68길 7", tel: "02-2630-0001", note: "국회 본관 원내행정실 별도", youtube: "https://www.youtube.com/@dailyminjoo" },
+      { type: "party", name: "국민의힘 중앙당", sub: "정당", location: "서울 영등포구 국회대로74길 12", tel: "02-6288-0200", note: "국회 본관 원내행정실 별도", youtube: "https://www.youtube.com/channel/UCGd1rNecfS_MND8PQsKOJhQ" },
+      { type: "party", name: "조국혁신당 중앙당", sub: "정당", location: "서울 영등포구 국회대로", tel: "02-780-0410", note: "", youtube: "https://www.youtube.com/@rebuilding_k" },
+      { type: "party", name: "개혁신당 중앙당", sub: "정당", location: "서울 영등포구 국회대로", tel: "02-780-0415", note: "", youtube: "https://www.youtube.com/@reformpartytv" },
+      { type: "party", name: "진보당 중앙당", sub: "정당", location: "서울 종로구 사직로", tel: "02-761-1333", note: "", youtube: "https://www.youtube.com/@jinboparty" },
+      { type: "party", name: "기본소득당 중앙당", sub: "정당", location: "서울 영등포구 국회대로", tel: "02-782-0119", note: "", youtube: "https://www.youtube.com/@basicincomeparty" },
+      { type: "party", name: "사회민주당 중앙당", sub: "정당", location: "서울 영등포구 국회대로", tel: "02-780-0217", note: "", youtube: "https://www.youtube.com/@newjinboparty" },
 
       // [국회 소속기관]
-      { type: "org", name: "대한민국 국회 대표전화 (국회사무처)", sub: "소속기관", location: "국회본관 (여의도 의사당대로 1)", tel: "02-788-2114", directTel: "02-6788-2114", note: "안내 및 부서 연결" },
-      { type: "org", name: "국회도서관", sub: "소속기관", location: "국회도서관", tel: "02-6788-4211", note: "자료열람 및 안내" },
-      { type: "org", name: "국회예산정책처 (NABO)", sub: "소속기관", location: "국회의정관", tel: "02-6788-4600", note: "예산·결산·기금 분석" },
+      { type: "org", name: "대한민국 국회 대표전화 (국회사무처)", sub: "소속기관", location: "국회본관 (여의도 의사당대로 1)", tel: "02-788-2114", directTel: "02-6788-2114", note: "안내 및 부서 연결", youtube: "https://www.youtube.com/channel/UCsWa6xl7KxOolVhROUJ4Ghw" },
+      { type: "org", name: "국회도서관", sub: "소속기관", location: "국회도서관", tel: "02-6788-4211", note: "자료열람 및 안내", youtube: "https://www.youtube.com/c/NALKR" },
+      { type: "org", name: "국회예산정책처 (NABO)", sub: "소속기관", location: "국회의정관", tel: "02-6788-4600", note: "예산·결산·기금 분석", youtube: "https://www.youtube.com/@nabokorea" },
       { type: "org", name: "국회입법조사처 (NARS)", sub: "소속기관", location: "국회도서관 4~5층", tel: "02-6788-4500", note: "입법·정책 조사 회답" },
-      { type: "org", name: "국회방송 (NATV)", sub: "소속기관", location: "국회의정관", tel: "02-6788-3490", note: "국회 의정중계" },
+      { type: "org", name: "국회방송 (NATV)", sub: "소속기관", location: "국회의정관", tel: "02-6788-3490", note: "국회 의정중계", youtube: "https://www.youtube.com/channel/UCL-WOj1FxKR8Hlzg5tvnWKg" },
 
       // [상임위원회·상설특위 행정실]
       { type: "org", name: "국회운영위원회 행정실", sub: "위원회", location: "국회본관 2층 (위원장실 203호)", tel: "02-6788-5013", note: "위원장: 한병도 / FAX 02-6788-5029" },
@@ -180,7 +182,8 @@
             staff: m.staff || '',
             secretary: m.secretary || '',
             secretary2: m.secretary2 || '',
-            facebook: m.facebook || ''
+            facebook: m.facebook || '',
+            youtube: m.youtube || ''
           };
         });
 
@@ -260,6 +263,7 @@
                 ${m.directTel ? `<a class="tel" style="background:#0f9d58;" href="tel:${escapeHtml(m.directTel)}">📱 ${escapeHtml(m.directTel)}</a>` : ''}
                 ${m.mainTel ? `<a class="tel" style="background:#d93025;" href="tel:${escapeHtml(m.mainTel)}">🏛️ 본관 ${escapeHtml(m.mainTel)}</a>` : ''}
                 ${m.facebook ? `<a class="tel fb" href="${escapeHtml(m.facebook)}" target="_blank" rel="noopener noreferrer">📘 페이스북</a>` : ''}
+                ${m.youtube ? `<a class="tel yt" href="${escapeHtml(m.youtube)}" target="_blank" rel="noopener noreferrer">▶️ 유튜브</a>` : ''}
               </div>
             </div>
           `;
@@ -276,6 +280,7 @@
               <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:10px;">
                 ${m.tel ? `<a class="tel" href="tel:${escapeHtml(m.tel)}">📞 ${escapeHtml(m.tel)}</a>` : ''}
                 ${m.directTel ? `<a class="tel" style="background:#0f9d58;" href="tel:${escapeHtml(m.directTel)}">📱 ${escapeHtml(m.directTel)}</a>` : ''}
+                ${m.youtube ? `<a class="tel yt" href="${escapeHtml(m.youtube)}" target="_blank" rel="noopener noreferrer">▶️ 유튜브</a>` : ''}
               </div>
             </div>
           `;
