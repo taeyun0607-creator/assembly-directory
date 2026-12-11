@@ -10,6 +10,12 @@
 //   members : 1행 머리글 + 의원 1명당 1행
 //   meta    : A열 키 / B열 값 (updatedAt, syncedAt, memberCount)
 //   html    : A1부터 index.html을 조각내어 저장 (셀 1개 최대 5만 자 제한 때문)
+//
+// 연락처 탭 (사람이 시트에서 직접 고치는 탭. 이 스크립트는 절대 덮어쓰지 않는다)
+//   의원 연락처      : 내선, 본관 호실·전화 등 (의원 1명당 1행)
+//   기관·정당 연락처 : 정당·국회 소속기관·위원회 연락처
+//   - 탭이 없을 때만 저장소의 contacts.json 내용으로 새로 만든다.
+//   - 탭이 있으면 그 내용을 읽어 contacts.json에 저장한다 (GitHub 페이지도 같은 연락처를 쓰도록).
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -18,6 +24,18 @@ import path from 'node:path';
 const MEMBER_FIELDS = [
   'monaCd', 'name', 'party', 'committee', 'office', 'tel', 'email',
   'staff', 'secretary', 'secretary2', 'facebook', 'youtube'
+];
+const CONTACT_TABS = [
+  {
+    title: '의원 연락처',
+    key: '의원',
+    fields: ['이름', '의원회관 호실', '내선', '본관 호실', '본관 전화', '확인', '메모']
+  },
+  {
+    title: '기관·정당 연락처',
+    key: '기관·정당',
+    fields: ['구분', '이름', '위치', '전화', '직통전화', '메모', '유튜브', '확인']
+  }
 ];
 const HTML_CHUNK_SIZE = 40_000;
 const SHEETS_API = 'https://sheets.googleapis.com/v4/spreadsheets';
@@ -82,6 +100,83 @@ async function sheetsApi(token, method, urlPath, body) {
 
 let clientEmail = '';
 
+const quoteTab = title => `'${title.replace(/'/g, "''")}'`;
+
+// 연락처 탭: 없으면 contacts.json으로 만들고, 있으면 시트 내용을 contacts.json으로 가져온다
+async function syncContacts(token, existing, members, root) {
+  const contactsPath = path.join(root, 'contacts.json');
+  const seed = JSON.parse(fs.readFileSync(contactsPath, 'utf8'));
+  const mirror = { ...seed };
+  let mirrorChanged = false;
+
+  for (const tab of CONTACT_TABS) {
+    if (!existing.has(tab.title)) {
+      const rows = (seed[tab.key] || []).map(r => tab.fields.map(f => String(r[f] ?? '')));
+      const added = await sheetsApi(token, 'POST', ':batchUpdate', {
+        requests: [{
+          addSheet: { properties: { title: tab.title, gridProperties: { frozenRowCount: 1 } } }
+        }]
+      });
+      const tabId = added.replies[0].addSheet.properties.sheetId;
+      await sheetsApi(token, 'POST', ':batchUpdate', {
+        requests: [
+          // 전화번호·내선이 숫자로 바뀌지 않도록 탭 전체를 "글자" 형식으로
+          {
+            repeatCell: {
+              range: { sheetId: tabId },
+              cell: { userEnteredFormat: { numberFormat: { type: 'TEXT' } } },
+              fields: 'userEnteredFormat.numberFormat'
+            }
+          },
+          {
+            repeatCell: {
+              range: { sheetId: tabId, startRowIndex: 0, endRowIndex: 1 },
+              cell: { userEnteredFormat: { textFormat: { bold: true }, backgroundColor: { red: 0.91, green: 0.94, blue: 1 } } },
+              fields: 'userEnteredFormat(textFormat,backgroundColor)'
+            }
+          }
+        ]
+      });
+      await sheetsApi(token, 'PUT', `/values/${encodeURIComponent(`${quoteTab(tab.title)}!A1`)}?valueInputOption=RAW`, {
+        values: [tab.fields, ...rows]
+      });
+      console.log(`연락처 탭 생성: ${tab.title} (${rows.length}행, contacts.json 기준)`);
+      continue;
+    }
+
+    const got = await sheetsApi(token, 'GET', `/values/${encodeURIComponent(quoteTab(tab.title))}`);
+    const values = got.values || [];
+    const header = (values[0] || []).map(h => String(h).trim());
+    const rows = values.slice(1)
+      .filter(row => row.join('') !== '')
+      .map(row => Object.fromEntries(header.filter(Boolean).map(h => [h, String(row[header.indexOf(h)] ?? '')])));
+    if (rows.length === 0) {
+      console.warn(`::warning::'${tab.title}' 탭이 비어 있어 contacts.json을 그대로 둡니다.`);
+      continue;
+    }
+    mirror[tab.key] = rows;
+    mirrorChanged = true;
+    console.log(`연락처 탭 읽음: ${tab.title} (${rows.length}행)`);
+
+    if (tab.key === '의원') {
+      const memberNames = new Set(members.map(m => m.name));
+      const stale = [...new Set(rows.map(r => (r['이름'] || '').trim()).filter(n => n && !memberNames.has(n)))];
+      if (stale.length) {
+        console.warn(`::warning::'의원 연락처' 탭에 현재 의원 명단에 없는 이름이 있습니다 (의원직 변동 확인 필요): ${stale.join(', ')}`);
+      }
+      const listed = new Set(rows.map(r => (r['이름'] || '').trim()));
+      const absent = [...memberNames].filter(n => !listed.has(n));
+      if (absent.length) {
+        console.warn(`::warning::'의원 연락처' 탭에 없는 의원이 있습니다 (새로 들어온 의원일 수 있음): ${absent.join(', ')}`);
+      }
+    }
+  }
+
+  if (mirrorChanged) {
+    fs.writeFileSync(contactsPath, JSON.stringify(mirror, null, 1) + '\n');
+  }
+}
+
 async function main() {
   let key;
   try {
@@ -96,7 +191,7 @@ async function main() {
 
   const root = process.cwd();
   const data = JSON.parse(fs.readFileSync(path.join(root, 'data.json'), 'utf8'));
-  const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  let html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
   const members = Array.isArray(data.members) ? data.members : [];
   if (members.length === 0) {
     throw new Error('data.json에 의원 데이터가 없어 시트를 덮어쓰지 않습니다.');
@@ -106,10 +201,6 @@ async function main() {
     MEMBER_FIELDS,
     ...members.map(m => MEMBER_FIELDS.map(f => String(m[f] ?? '')))
   ];
-  const htmlRows = [];
-  for (let i = 0; i < html.length; i += HTML_CHUNK_SIZE) {
-    htmlRows.push([html.slice(i, i + HTML_CHUNK_SIZE)]);
-  }
   const metaRows = [
     ['updatedAt', data.updatedAt || ''],
     ['syncedAt', new Date().toISOString()],
@@ -119,7 +210,7 @@ async function main() {
   const token = await getAccessToken(key);
 
   // 필요한 탭이 없으면 만든다
-  const info = await sheetsApi(token, 'GET', '?fields=sheets.properties.title');
+  const info = await sheetsApi(token, 'GET', '?fields=sheets.properties(sheetId,title)');
   const existing = new Set((info.sheets || []).map(s => s.properties.title));
   const missing = ['members', 'meta', 'html'].filter(t => !existing.has(t));
   if (missing.length) {
@@ -127,6 +218,18 @@ async function main() {
       requests: missing.map(title => ({ addSheet: { properties: { title } } }))
     });
     console.log(`시트 탭 생성: ${missing.join(', ')}`);
+  }
+
+  await syncContacts(token, existing, members, root);
+
+  // 웹앱 Code.gs가 예전 버전이어도 연락처가 보이도록, 최신 연락처를 html 안에도 넣어 둔다
+  const contactsJson = fs.readFileSync(path.join(root, 'contacts.json'), 'utf8').trim()
+    .replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+  const fallback = `<script>window.__CONTACTS_FALLBACK__ = ${contactsJson};</script>`;
+  html = html.includes('</head>') ? html.replace('</head>', () => fallback + '</head>') : fallback + html;
+  const htmlRows = [];
+  for (let i = 0; i < html.length; i += HTML_CHUNK_SIZE) {
+    htmlRows.push([html.slice(i, i + HTML_CHUNK_SIZE)]);
   }
 
   // 먼저 새 값을 덮어쓰고, 그 다음에 남는 옛 행만 지운다 (중간에 실패해도 시트가 비지 않도록)
