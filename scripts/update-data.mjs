@@ -10,6 +10,55 @@ if (!apiKey) {
 const baseUrl = 'https://open.assembly.go.kr/portal/openapi/';
 const params = `?KEY=${encodeURIComponent(apiKey)}&Type=json&pIndex=1&pSize=500`;
 
+// 네트워크 일시 오류(타임아웃 등)에 대비한 재시도 설정
+const REQUEST_TIMEOUT_MS = 30_000; // 요청 1회당 제한 시간 (응답 본문 수신 포함)
+const MAX_ATTEMPTS = 4; // 최초 1회 + 재시도 3회
+const BASE_DELAY_MS = 5_000; // 5초 → 10초 → 20초 (지터 포함)
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+function isRetryableStatus(status) {
+  return status === 408 || status === 429 || status >= 500;
+}
+
+/**
+ * API를 호출하고 JSON까지 읽어 { ok, status, json }을 돌려준다.
+ * 네트워크 오류·타임아웃·5xx/429 응답이면 지수 백오프로 재시도한다.
+ * 재시도할 수 없는 HTTP 오류(4xx)나 재시도 소진 후의 HTTP 오류는 그대로 반환해
+ * 호출하는 쪽이 기존처럼 ok 여부로 처리하게 한다. 네트워크 오류가 끝까지 계속되면 throw.
+ */
+async function fetchJsonWithRetry(url, label) {
+  let lastError;
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+      if (!res.ok) {
+        if (isRetryableStatus(res.status) && attempt < MAX_ATTEMPTS) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+        return { ok: false, status: res.status, json: null };
+      }
+      let json;
+      try {
+        json = await res.json();
+      } catch (err) {
+        // 본문이 잘리거나 JSON이 아니면 재시도하되, 끝까지 실패하면 HTTP 오류처럼 반환
+        if (attempt < MAX_ATTEMPTS) throw err;
+        return { ok: false, status: res.status, json: null };
+      }
+      return { ok: true, status: res.status, json };
+    } catch (err) {
+      lastError = err;
+      if (attempt === MAX_ATTEMPTS) break;
+      const delay = BASE_DELAY_MS * 2 ** (attempt - 1) + Math.floor(Math.random() * 1000);
+      const reason = err?.cause?.code || err?.message;
+      console.warn(`${label} 호출 실패 (${attempt}/${MAX_ATTEMPTS}회차: ${reason}). ${Math.round(delay / 1000)}초 후 재시도합니다.`);
+      await sleep(delay);
+    }
+  }
+  throw new Error(`${label} 호출이 ${MAX_ATTEMPTS}회 모두 실패했습니다: ${lastError?.message}`, { cause: lastError });
+}
+
 function normalizeUrl(url) {
   if (!url) return '';
   const trimmed = String(url).trim();
@@ -20,15 +69,15 @@ function normalizeUrl(url) {
 
 async function main() {
   const [memberRes, snsRes] = await Promise.all([
-    fetch(`${baseUrl}nwvrqwxyaytdsfvhu${params}`),
-    fetch(`${baseUrl}negnlnyvatsjwocar${params}`)
+    fetchJsonWithRetry(`${baseUrl}nwvrqwxyaytdsfvhu${params}`, '인적사항 API'),
+    fetchJsonWithRetry(`${baseUrl}negnlnyvatsjwocar${params}`, 'SNS API')
   ]);
 
   if (!memberRes.ok) {
     throw new Error(`인적사항 API 호출 실패 (HTTP ${memberRes.status})`);
   }
 
-  const memberJson = await memberRes.json();
+  const memberJson = memberRes.json;
   const memberRows = memberJson?.nwvrqwxyaytdsfvhu?.[1]?.row;
   if (!Array.isArray(memberRows) || memberRows.length === 0) {
     throw new Error('인적사항 API 응답에 의원 데이터가 없습니다. API 키를 확인하세요.');
@@ -39,7 +88,7 @@ async function main() {
   const snsByName = new Map();
   try {
     if (snsRes.ok) {
-      const snsJson = await snsRes.json();
+      const snsJson = snsRes.json;
       const snsRows = snsJson?.negnlnyvatsjwocar?.[1]?.row;
       if (Array.isArray(snsRows)) {
         for (const s of snsRows) {
