@@ -7,7 +7,7 @@
 // 둘 중 하나라도 없으면 경고만 남기고 정상 종료한다 (설정 전에도 워크플로가 실패하지 않도록).
 //
 // 시트 구성 (없으면 자동으로 만든다)
-//   members : 1행 머리글 + 의원 1명당 1행
+//   members : 1행 머리글 + 의원 1명당 1행 (bills·billStats·roles 칸은 JSON 글자)
 //   meta    : A열 키 / B열 값 (updatedAt, syncedAt, memberCount)
 //   html    : A1부터 index.html을 조각내어 저장 (셀 1개 최대 5만 자 제한 때문)
 //
@@ -23,8 +23,11 @@ import path from 'node:path';
 
 const MEMBER_FIELDS = [
   'monaCd', 'name', 'party', 'committee', 'office', 'tel', 'email',
-  'staff', 'secretary', 'secretary2', 'facebook', 'youtube', 'district', 'electType'
+  'staff', 'secretary', 'secretary2', 'facebook', 'youtube', 'district', 'electType',
+  // 의정활동 (배열·객체는 JSON 글자로 한 칸에 넣는다. 화면에서 다시 풀어 쓴다)
+  'bills', 'billStats', 'roles'
 ];
+const cellValue = v => (v !== null && typeof v === 'object') ? JSON.stringify(v) : String(v ?? '');
 const CONTACT_TABS = [
   {
     title: '의원 연락처',
@@ -199,7 +202,7 @@ async function main() {
 
   const memberRows = [
     MEMBER_FIELDS,
-    ...members.map(m => MEMBER_FIELDS.map(f => String(m[f] ?? '')))
+    ...members.map(m => MEMBER_FIELDS.map(f => cellValue(m[f])))
   ];
   const metaRows = [
     ['updatedAt', data.updatedAt || ''],

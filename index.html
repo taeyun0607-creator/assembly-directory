@@ -35,6 +35,17 @@
     .small-btn { padding: 6px 10px; font-size: 13px; }
     .chair { font-size: 12px; color: #fff; background: #d93025; padding: 2px 6px; border-radius: 6px; margin-left: 4px; }
     .link { color: #1a73e8; cursor: pointer; text-decoration: underline; text-decoration-color: #c6dafc; }
+    .role { font-size: 12px; color: #fff; background: #5f6368; padding: 2px 6px; border-radius: 6px; margin-left: 4px; }
+    details.activity { margin-top: 8px; border: 1px solid #e3e6ea; border-radius: 8px; background: #fbfcfd; }
+    details.activity summary { cursor: pointer; padding: 8px 10px; font-size: 13px; color: #333; font-weight: bold; }
+    details.activity .act-body { padding: 0 10px 10px; font-size: 13px; color: #444; }
+    .bill { padding: 6px 0; border-top: 1px dashed #e3e6ea; line-height: 1.45; }
+    .bill a { color: #1a73e8; text-decoration: none; }
+    .bill .meta { font-size: 12px; color: #777; }
+    .st { font-size: 11px; padding: 1px 6px; border-radius: 5px; background: #eee; color: #555; white-space: nowrap; }
+    .st.pass { background: #e6f4ea; color: #137333; }
+    .st.merge { background: #fef7e0; color: #b06000; }
+    .st.wait { background: #e8f0fe; color: #1967d2; }
     #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #323232; color: #fff; padding: 10px 16px; border-radius: 8px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 10; }
     #toast.show { opacity: 1; }
   </style>
@@ -142,6 +153,29 @@
     // ---------- 위원회 ----------
     const committeesOf = m => m.committee.split(',').map(s => s.trim()).filter(Boolean);
     const committeeOffice = name => extraContacts.find(c => c.sub === '위원회' && c.name.replace(/\s*행정실$/, '') === name);
+    // ---------- 의정활동 ----------
+    // GitHub 페이지(data.json)에서는 배열 그대로, 구글 웹앱(시트)에서는 JSON 글자로 온다
+    function parseMaybeJson(v) {
+      if (typeof v !== 'string') return v ?? null;
+      if (!v.trim()) return null;
+      try { return JSON.parse(v); } catch (err) { return null; }
+    }
+    const asArray = v => Array.isArray(v) ? v : [];
+    const billUrl = b => b.id ? `https://likms.assembly.go.kr/bill/billDetail.do?billId=${encodeURIComponent(b.id)}` : '';
+    const roleIn = (m, committee) => (m.roles || []).filter(r => r.committee === committee).map(r => r.role);
+    function statusClass(st) {
+      if (/가결/.test(st)) return 'pass';
+      if (/대안반영|수정안반영/.test(st)) return 'merge';
+      if (/소관위|법사위/.test(st)) return 'wait';
+      return '';
+    }
+    function statsLine(s) {
+      if (!s) return '';
+      if (!s.total) return '제22대 대표발의 없음';
+      return [`대표발의 ${s.total}건`, s.passed && `가결 ${s.passed}`, s.merged && `대안반영 ${s.merged}`, s.pending && `심사 중 ${s.pending}`]
+        .filter(Boolean).join(' · ');
+    }
+
     function chairOf(name) {
       const office = committeeOffice(name);
       const hit = office && office.note.match(/위원장\s*[:：]\s*([가-힣]{2,4})/);
@@ -187,7 +221,10 @@
             secretary: m.secretary || '',
             secretary2: m.secretary2 || '',
             facebook: m.facebook || '',
-            youtube: m.youtube || ''
+            youtube: m.youtube || '',
+            bills: asArray(parseMaybeJson(m.bills)),
+            billStats: parseMaybeJson(m.billStats),
+            roles: asArray(parseMaybeJson(m.roles))
           };
           item.region = regionOf(item);
           return item;
@@ -337,6 +374,18 @@
         m.secretary2 && `비서관: ${m.secretary2}`
       ].filter(Boolean).join('\n');
     }
+    // 브리핑용: 연락처 + 위원회 직책 + 최근 대표발의 법안
+    function briefText(m) {
+      const lines = [memberText(m)];
+      if (m.roles.length) lines.push(`직책: ${m.roles.map(r => `${r.committee} ${r.role}`).join(', ')}`);
+      const stats = statsLine(m.billStats);
+      if (stats) lines.push(`의정활동(제22대): ${stats}`);
+      if (m.bills.length) {
+        lines.push('최근 대표발의 법안:');
+        m.bills.forEach(b => lines.push(`- ${b.name} (${b.date}, ${b.status})${billUrl(b) ? ` ${billUrl(b)}` : ''}`));
+      }
+      return lines.join('\n');
+    }
     function orgText(o) {
       return [
         `${o.name} (${o.sub})`,
@@ -399,6 +448,9 @@
         else { favorites.add(key); toast('즐겨찾기에 추가했습니다'); }
         saveFavorites();
         filterList();
+      } else if (action === 'brief') {
+        const ok = await copyText(briefText(item));
+        toast(ok ? `${item.name} 브리핑 자료를 복사했습니다` : '복사에 실패했습니다');
       } else if (action === 'copy') {
         const ok = await copyText(item.type === 'member' ? memberText(item) : orgText(item));
         toast(ok ? `${item.name} 연락처를 복사했습니다` : '복사에 실패했습니다');
@@ -417,9 +469,12 @@
     const card = m => m.type === 'member' ? memberCard(m) : orgCard(m);
 
     function memberCard(m) {
-      const committees = committeesOf(m).map(c =>
-        `<span class="link" data-action="committee" data-name="${escapeHtml(c)}">${escapeHtml(c)}</span>${chairOf(c) === m.name ? '<span class="chair">위원장</span>' : ''}`
-      ).join(', ');
+      const committees = committeesOf(m).map(c => {
+        const roles = roleIn(m, c);
+        if (chairOf(c) === m.name && !roles.includes('위원장')) roles.unshift('위원장');
+        const badges = roles.map(r => `<span class="${r === '위원장' ? 'chair' : 'role'}">${escapeHtml(r)}</span>`).join('');
+        return `<span class="link" data-action="committee" data-name="${escapeHtml(c)}">${escapeHtml(c)}</span>${badges}`;
+      }).join(', ');
       return `
             <div class="card">
               <div class="top">
@@ -448,8 +503,31 @@
                 ${m.youtube ? `<a class="tel yt" href="${escapeHtml(m.youtube)}" target="_blank" rel="noopener noreferrer">▶️ 유튜브</a>` : ''}
                 ${copyButton(m)}
               </div>
+              ${activitySection(m)}
             </div>
           `;
+    }
+
+    // 접어 두는 "의정활동" 칸: 누르면 최근 대표발의 법안이 펼쳐진다
+    function activitySection(m) {
+      const stats = statsLine(m.billStats);
+      if (!stats && !m.bills.length) return '';
+      const bills = m.bills.map(b => {
+        const url = billUrl(b);
+        const title = url
+          ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(b.name)}</a>`
+          : escapeHtml(b.name);
+        return `<div class="bill">${title} <span class="st ${statusClass(b.status)}">${escapeHtml(b.status)}</span>
+          <div class="meta">${escapeHtml(b.date)}${b.committee ? ` · ${escapeHtml(b.committee)}` : ''}${b.no ? ` · 의안번호 ${escapeHtml(b.no)}` : ''}</div></div>`;
+      }).join('');
+      return `
+              <details class="activity">
+                <summary>📑 의정활동 · ${escapeHtml(stats || '최근 법안')}</summary>
+                <div class="act-body">
+                  ${bills ? `<div style="margin-bottom:4px; color:#666;">최근 대표발의 법안</div>${bills}` : ''}
+                  <div style="margin-top:8px;"><button class="copy-btn small-btn" data-action="brief" data-key="${escapeHtml(itemKey(m))}">📋 브리핑 자료 복사</button></div>
+                </div>
+              </details>`;
     }
 
     function orgCard(m) {
