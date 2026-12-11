@@ -23,7 +23,7 @@ import path from 'node:path';
 
 const MEMBER_FIELDS = [
   'monaCd', 'name', 'party', 'committee', 'office', 'tel', 'email',
-  'staff', 'secretary', 'secretary2', 'facebook', 'youtube'
+  'staff', 'secretary', 'secretary2', 'facebook', 'youtube', 'district', 'electType'
 ];
 const CONTACT_TABS = [
   {
