@@ -115,6 +115,8 @@ async function main() {
         name,
         party: m.POLY_NM || '',
         committee: m.CMITS || '',
+        district: m.ORIG_NM || '', // 선거구 (예: "서울 종로구", 비례대표는 "비례대표")
+        electType: m.ELECT_GBN_NM || '', // 지역구 / 비례대표
         office: m.ASSEM_ADDR || '정보 없음',
         tel: m.TEL_NO || '',
         email: m.E_MAIL || '',

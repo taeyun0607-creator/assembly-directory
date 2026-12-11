@@ -25,6 +25,18 @@
     .tel.yt { background: #FF0000; }
     .info.unverified { font-size: 12px; color: #b06000; }
     #status { text-align: center; color: #666; padding: 20px; }
+    .browse { display: flex; gap: 6px; margin-bottom: 12px; }
+    .browse select { flex: 1; min-width: 0; padding: 10px; font-size: 14px; border: 1px solid #ccc; border-radius: 8px; background: #fff; }
+    .group-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 4px 2px 10px; font-size: 14px; color: #333; font-weight: bold; }
+    .name-wrap { display: flex; align-items: center; gap: 4px; min-width: 0; }
+    .icon-btn { border: none; background: none; font-size: 20px; line-height: 1; padding: 2px 4px; cursor: pointer; color: #bbb; }
+    .icon-btn.on { color: #f5b400; }
+    .copy-btn { padding: 8px 12px; background: #fff; color: #1a73e8; border: 1px solid #1a73e8; border-radius: 8px; font-weight: bold; font-size: 14px; cursor: pointer; }
+    .small-btn { padding: 6px 10px; font-size: 13px; }
+    .chair { font-size: 12px; color: #fff; background: #d93025; padding: 2px 6px; border-radius: 6px; margin-left: 4px; }
+    .link { color: #1a73e8; cursor: pointer; text-decoration: underline; text-decoration-color: #c6dafc; }
+    #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #323232; color: #fff; padding: 10px 16px; border-radius: 8px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 10; }
+    #toast.show { opacity: 1; }
   </style>
 </head>
 <body>
@@ -39,9 +51,20 @@
     <button class="tab" onclick="setTab('member', this)">의원실</button>
     <button class="tab" onclick="setTab('party', this)">정당</button>
     <button class="tab" onclick="setTab('org', this)">위원회·기관</button>
+    <button class="tab" onclick="setTab('fav', this)">⭐ 즐겨찾기</button>
+  </div>
+
+  <div class="browse" id="browse" style="display:none;">
+    <select id="committeeSelect" onchange="onBrowseChange('committee')" aria-label="위원회별 보기">
+      <option value="">위원회별 보기</option>
+    </select>
+    <select id="regionSelect" onchange="onBrowseChange('region')" aria-label="지역별 보기">
+      <option value="">지역별 보기</option>
+    </select>
   </div>
 
   <div id="list"></div>
+  <div id="toast"></div>
 
   <script>
     // 연락처(내선·본관 호실·정당·기관·위원회)는 코드에 적지 않는다.
@@ -95,9 +118,35 @@
     let currentTab = 'all';
     let members = [];
     let allItems = [...extraContacts];
+    let browse = { committee: '', region: '' };
+    let lastShown = []; // 지금 화면에 보이는 목록 ("목록 전체 복사"용)
 
-    filterList();
-    loadData();
+    // ---------- 즐겨찾기 (이 브라우저에만 저장) ----------
+    const FAV_KEY = 'assembly-directory:favorites';
+    let favorites = new Set();
+    try { favorites = new Set(JSON.parse(localStorage.getItem(FAV_KEY) || '[]')); } catch (err) { /* 저장소를 못 쓰면 이번 화면에서만 유지 */ }
+    function saveFavorites() {
+      try { localStorage.setItem(FAV_KEY, JSON.stringify([...favorites])); } catch (err) { /* 무시 */ }
+    }
+    const itemKey = item => item.type === 'member' ? `m:${item.monaCd || item.name}` : `o:${item.name}`;
+
+    // ---------- 지역(시·도) ----------
+    const SIDO = ['서울', '부산', '대구', '인천', '광주', '대전', '울산', '세종', '경기', '강원', '충북', '충남', '전북', '전남', '경북', '경남', '제주'];
+    function regionOf(m) {
+      const d = m.district || '';
+      if (!d && !m.electType) return '';
+      if (d.includes('비례') || m.electType.includes('비례')) return '비례대표';
+      return SIDO.find(s => d.startsWith(s)) || (d.split(/\s+/)[0] || '기타');
+    }
+
+    // ---------- 위원회 ----------
+    const committeesOf = m => m.committee.split(',').map(s => s.trim()).filter(Boolean);
+    const committeeOffice = name => extraContacts.find(c => c.sub === '위원회' && c.name.replace(/\s*행정실$/, '') === name);
+    function chairOf(name) {
+      const office = committeeOffice(name);
+      const hit = office && office.note.match(/위원장\s*[:：]\s*([가-힣]{2,4})/);
+      return hit ? hit[1] : '';
+    }
 
     async function loadData() {
       const notice = document.getElementById('notice');
@@ -117,11 +166,14 @@
           const c = findMemberContact(name, office);
           const ext = String(c['내선'] || '').trim();
 
-          return {
+          const item = {
             type: 'member',
+            monaCd: m.monaCd || '',
             name,
             party: m.party || '',
             committee: m.committee || '',
+            district: m.district || '',
+            electType: m.electType || '',
             office,
             mainRoom: String(c['본관 호실'] || '').trim(),
             mainTel: String(c['본관 전화'] || '').trim(),
@@ -137,9 +189,12 @@
             facebook: m.facebook || '',
             youtube: m.youtube || ''
           };
+          item.region = regionOf(item);
+          return item;
         });
 
         allItems = [...members, ...extraContacts];
+        fillBrowseOptions();
         const updatedText = json.updatedAt
           ? new Date(json.updatedAt).toLocaleDateString('ko-KR')
           : '';
@@ -148,12 +203,39 @@
           : `의원 ${members.length}명 로드 완료`;
         filterList();
       } catch (err) {
+        console.error(err);
         notice.style.color = '#d93025';
         notice.textContent = 'data.json 로드 대기 중 (Actions 1회 실행 필요)';
         await loadContacts(null);
         allItems = [...extraContacts];
         filterList();
       }
+    }
+
+    function fillBrowseOptions() {
+      // 위원회: 행정실 연락처가 있는 상임위 순서 → 나머지(특위 등)는 인원 많은 순
+      const counts = new Map();
+      members.forEach(m => committeesOf(m).forEach(c => counts.set(c, (counts.get(c) || 0) + 1)));
+      const officeOrder = extraContacts.filter(c => c.sub === '위원회').map(c => c.name.replace(/\s*행정실$/, ''));
+      const names = [...counts.keys()].sort((a, b) => {
+        const ia = officeOrder.indexOf(a), ib = officeOrder.indexOf(b);
+        if (ia >= 0 || ib >= 0) return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib);
+        return counts.get(b) - counts.get(a) || a.localeCompare(b, 'ko');
+      });
+      document.getElementById('committeeSelect').innerHTML = '<option value="">위원회별 보기</option>' +
+        names.map(n => `<option value="${escapeHtml(n)}">${escapeHtml(n)} (${counts.get(n)})</option>`).join('');
+
+      const regionCounts = new Map();
+      members.forEach(m => m.region && regionCounts.set(m.region, (regionCounts.get(m.region) || 0) + 1));
+      const regionSelect = document.getElementById('regionSelect');
+      // 선거구 데이터가 아직 없으면(다음 자동 갱신 전) 지역 선택은 숨긴다
+      regionSelect.style.display = regionCounts.size ? '' : 'none';
+      const regions = [...regionCounts.keys()].sort((a, b) => {
+        const ia = a === '비례대표' ? 98 : SIDO.indexOf(a), ib = b === '비례대표' ? 98 : SIDO.indexOf(b);
+        return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+      });
+      regionSelect.innerHTML = '<option value="">지역별 보기</option>' +
+        regions.map(r => `<option value="${escapeHtml(r)}">${escapeHtml(r)} (${regionCounts.get(r)})</option>`).join('');
     }
 
     function escapeHtml(str) {
@@ -167,43 +249,187 @@
 
     function setTab(tab, btn) {
       currentTab = tab;
-      document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
+      document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b === btn));
       filterList();
+    }
+
+    function onBrowseChange(kind) {
+      const committee = document.getElementById('committeeSelect');
+      const region = document.getElementById('regionSelect');
+      // 위원회와 지역은 한 번에 하나씩만 고른다
+      if (kind === 'committee' && committee.value) region.value = '';
+      if (kind === 'region' && region.value) committee.value = '';
+      browse = { committee: committee.value, region: region.value };
+      filterList();
+      window.scrollTo(0, 0);
+    }
+
+    // 카드의 위원회 이름을 누르면 그 위원회 보기로 이동
+    function showCommittee(name) {
+      document.getElementById('search').value = '';
+      document.getElementById('committeeSelect').value = name;
+      onBrowseChange('committee');
+      setTab('member', document.querySelectorAll('.tab')[1]);
+    }
+
+    function matchesQuery(item, q) {
+      if (!q) return true;
+      if (item.type === 'member') {
+        return [item.name, item.party, item.committee, item.district, item.office, item.mainRoom, item.directTel,
+          item.tel, item.staff, item.secretary, item.secretary2, item.email].some(v => v && v.includes(q));
+      }
+      return [item.name, item.sub, item.location, item.note, item.tel].some(v => v && v.includes(q));
     }
 
     function filterList() {
       const q = document.getElementById('search').value.trim();
-      const filtered = allItems.filter(item => {
+      const memberTab = currentTab === 'member';
+      document.getElementById('browse').style.display = memberTab && members.length ? '' : 'none';
+
+      let head = '';
+      let filtered = allItems.filter(item => {
+        if (currentTab === 'fav') return favorites.has(itemKey(item)) && matchesQuery(item, q);
         if (currentTab !== 'all' && item.type !== currentTab) return false;
-        if (!q) return true;
-        if (item.type === 'member') {
-          return item.name.includes(q) || item.party.includes(q) || item.committee.includes(q) ||
-            item.office.includes(q) || item.mainRoom.includes(q) || item.directTel.includes(q) ||
-            item.staff.includes(q) || item.secretary.includes(q) || item.secretary2.includes(q) ||
-            item.email.includes(q);
-        } else {
-          return item.name.includes(q) || item.sub.includes(q) ||
-            (item.location && item.location.includes(q)) ||
-            (item.note && item.note.includes(q)) ||
-            (item.tel && item.tel.includes(q));
-        }
+        return matchesQuery(item, q);
       });
-      render(filtered);
+
+      if (memberTab && browse.committee) {
+        const chair = chairOf(browse.committee);
+        filtered = filtered.filter(m => committeesOf(m).includes(browse.committee))
+          .sort((a, b) => (b.name === chair) - (a.name === chair) || a.name.localeCompare(b.name, 'ko'));
+        const office = committeeOffice(browse.committee);
+        head = groupHead(`${browse.committee} · ${filtered.length}명`) + (office && !q ? orgCard(office) : '');
+      } else if (memberTab && browse.region) {
+        filtered = filtered.filter(m => m.region === browse.region)
+          .sort((a, b) => a.district.localeCompare(b.district, 'ko') || a.name.localeCompare(b.name, 'ko'));
+        head = groupHead(`${browse.region} · ${filtered.length}명`);
+      }
+
+      lastShown = filtered;
+      const empty = currentTab === 'fav' && favorites.size === 0
+        ? '<div id="status">아직 즐겨찾기가 없습니다.<br>카드 이름 옆 ☆를 누르면 여기 모입니다.</div>'
+        : '<div id="status">검색 결과가 없습니다.</div>';
+      document.getElementById('list').innerHTML = head + (filtered.map(card).join('') || empty);
     }
 
-    function render(arr) {
-      const html = arr.map(m => {
-        if (m.type === 'member') {
-          return `
+    function groupHead(title) {
+      return `<div class="group-head"><span>${escapeHtml(title)}</span>
+        <button class="copy-btn small-btn" data-action="copy-list">📋 목록 전체 복사</button></div>`;
+    }
+
+    // ---------- 복사 ----------
+    function memberText(m) {
+      const phones = [
+        m.tel && `전화 ${m.tel}`,
+        m.directTel && `내선 ${m.directTel}`,
+        m.mainTel && `본관 ${m.mainTel}`,
+        m.fax && `FAX ${m.fax}`
+      ].filter(Boolean).join(' / ');
+      return [
+        `${m.name} 의원 (${m.party})`,
+        m.district && `지역구: ${m.district}`,
+        m.committee && `위원회: ${m.committee}`,
+        `${m.office}${m.mainRoom ? ` / 본관 ${m.mainRoom}` : ''}`,
+        phones,
+        m.email && `이메일 ${m.email}`,
+        m.staff && `보좌관: ${m.staff}`,
+        m.secretary && `선임비서관: ${m.secretary}`,
+        m.secretary2 && `비서관: ${m.secretary2}`
+      ].filter(Boolean).join('\n');
+    }
+    function orgText(o) {
+      return [
+        `${o.name} (${o.sub})`,
+        o.location,
+        [o.tel && `전화 ${o.tel}`, o.directTel && `직통 ${o.directTel}`].filter(Boolean).join(' / '),
+        o.note
+      ].filter(Boolean).join('\n');
+    }
+    function listLine(m) {
+      return [`${m.name}(${m.party})`, m.district, m.office, m.tel, m.directTel && `내선 ${m.directTel}`, m.email]
+        .filter(Boolean).join('\t');
+    }
+
+    async function copyText(text) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch (err) {
+        // 구글 웹앱 화면 안에서는 위 방식이 막힐 수 있어 예전 방식으로 한 번 더 시도
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.top = '-1000px';
+        document.body.appendChild(ta);
+        ta.select();
+        let ok = false;
+        try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+        ta.remove();
+        return ok;
+      }
+    }
+
+    let toastTimer;
+    function toast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove('show'), 1800);
+    }
+
+    const itemsByKey = () => new Map(allItems.map(i => [itemKey(i), i]));
+
+    document.getElementById('list').addEventListener('click', async e => {
+      const btn = e.target.closest('[data-action]');
+      if (!btn) return;
+      const action = btn.dataset.action;
+      if (action === 'committee') return showCommittee(btn.dataset.name);
+      if (action === 'copy-list') {
+        const list = lastShown.filter(i => i.type === 'member');
+        const ok = await copyText(list.map(listLine).join('\n'));
+        return toast(ok ? `${list.length}명 목록을 복사했습니다 (엑셀에 붙여 넣기 가능)` : '복사에 실패했습니다');
+      }
+      const item = itemsByKey().get(btn.dataset.key);
+      if (!item) return;
+      if (action === 'fav') {
+        const key = itemKey(item);
+        if (favorites.has(key)) { favorites.delete(key); toast('즐겨찾기에서 뺐습니다'); }
+        else { favorites.add(key); toast('즐겨찾기에 추가했습니다'); }
+        saveFavorites();
+        filterList();
+      } else if (action === 'copy') {
+        const ok = await copyText(item.type === 'member' ? memberText(item) : orgText(item));
+        toast(ok ? `${item.name} 연락처를 복사했습니다` : '복사에 실패했습니다');
+      }
+    });
+
+    // ---------- 카드 ----------
+    function favButton(item) {
+      const on = favorites.has(itemKey(item));
+      return `<button class="icon-btn${on ? ' on' : ''}" data-action="fav" data-key="${escapeHtml(itemKey(item))}"
+        title="${on ? '즐겨찾기 해제' : '즐겨찾기'}" aria-label="${on ? '즐겨찾기 해제' : '즐겨찾기'}">${on ? '★' : '☆'}</button>`;
+    }
+    const copyButton = item =>
+      `<button class="copy-btn" data-action="copy" data-key="${escapeHtml(itemKey(item))}">📋 복사</button>`;
+
+    const card = m => m.type === 'member' ? memberCard(m) : orgCard(m);
+
+    function memberCard(m) {
+      const committees = committeesOf(m).map(c =>
+        `<span class="link" data-action="committee" data-name="${escapeHtml(c)}">${escapeHtml(c)}</span>${chairOf(c) === m.name ? '<span class="chair">위원장</span>' : ''}`
+      ).join(', ');
+      return `
             <div class="card">
               <div class="top">
-                <span class="name">${escapeHtml(m.name)}</span>
+                <span class="name-wrap"><span class="name">${escapeHtml(m.name)}</span>${favButton(m)}</span>
                 <span class="badge">${escapeHtml(m.party)}</span>
               </div>
+              ${m.district ? `<div class="info">🗺️ ${escapeHtml(m.district)}</div>` : ''}
               <div class="info">📍 ${escapeHtml(m.office)}</div>
               ${m.mainRoom ? `<div class="info" style="color:#d93025; font-weight:bold;">🏢 ${escapeHtml(m.mainRoom)}</div>` : ''}
-              <div class="info">🏛️ ${escapeHtml(m.committee)}</div>
+              ${committees ? `<div class="info">🏛️ ${committees}</div>` : ''}
               ${m.email ? `<div class="info">✉️ <a href="mailto:${escapeHtml(m.email)}" style="color:#1a73e8; text-decoration:none;">${escapeHtml(m.email)}</a></div>` : ''}
               ${m.fax ? `<div class="info">📠 FAX ${escapeHtml(m.fax)}</div>` : ''}
               ${m.unverified ? `<div class="info unverified">⚠️ 번호 미확인${m.contactNote ? ` · ${escapeHtml(m.contactNote)}` : ''}</div>` : ''}
@@ -220,15 +446,18 @@
                 ${m.mainTel ? `<a class="tel" style="background:#d93025;" href="tel:${escapeHtml(m.mainTel)}">🏛️ 본관 ${escapeHtml(m.mainTel)}</a>` : ''}
                 ${m.facebook ? `<a class="tel fb" href="${escapeHtml(m.facebook)}" target="_blank" rel="noopener noreferrer">📘 페이스북</a>` : ''}
                 ${m.youtube ? `<a class="tel yt" href="${escapeHtml(m.youtube)}" target="_blank" rel="noopener noreferrer">▶️ 유튜브</a>` : ''}
+                ${copyButton(m)}
               </div>
             </div>
           `;
-        } else {
-          const badgeClass = m.type === 'party' ? 'party-type' : 'org-type';
-          return `
+    }
+
+    function orgCard(m) {
+      const badgeClass = m.type === 'party' ? 'party-type' : 'org-type';
+      return `
             <div class="card">
               <div class="top">
-                <span class="name">${escapeHtml(m.name)}</span>
+                <span class="name-wrap"><span class="name">${escapeHtml(m.name)}</span>${favButton(m)}</span>
                 <span class="badge ${badgeClass}">${escapeHtml(m.sub)}</span>
               </div>
               ${m.location ? `<div class="info">📍 ${escapeHtml(m.location)}</div>` : ''}
@@ -238,13 +467,14 @@
                 ${m.tel ? `<a class="tel" href="tel:${escapeHtml(m.tel)}">📞 ${escapeHtml(m.tel)}</a>` : ''}
                 ${m.directTel ? `<a class="tel" style="background:#0f9d58;" href="tel:${escapeHtml(m.directTel)}">📱 ${escapeHtml(m.directTel)}</a>` : ''}
                 ${m.youtube ? `<a class="tel yt" href="${escapeHtml(m.youtube)}" target="_blank" rel="noopener noreferrer">▶️ 유튜브</a>` : ''}
+                ${copyButton(m)}
               </div>
             </div>
           `;
-        }
-      }).join('');
-      document.getElementById('list').innerHTML = html || '<div id="status">검색 결과가 없습니다.</div>';
     }
+
+    filterList();
+    loadData();
   </script>
 </body>
 </html>
