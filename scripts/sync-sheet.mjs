@@ -17,7 +17,7 @@ import path from 'node:path';
 
 const MEMBER_FIELDS = [
   'monaCd', 'name', 'party', 'committee', 'office', 'tel', 'email',
-  'staff', 'secretary', 'secretary2', 'facebook'
+  'staff', 'secretary', 'secretary2', 'facebook', 'youtube'
 ];
 const HTML_CHUNK_SIZE = 40_000;
 const SHEETS_API = 'https://sheets.googleapis.com/v4/spreadsheets';
