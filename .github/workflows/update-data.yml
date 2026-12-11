@@ -38,3 +38,11 @@ jobs:
             git commit -m "chore: update assembly data"
             git push
           fi
+
+      # 회사망에서 쓰는 구글 Apps Script 웹앱용: data.json과 index.html을 구글 시트에 써 넣는다
+      # (시크릿이 아직 없으면 경고만 남기고 건너뜀)
+      - name: Sync to Google Sheet
+        env:
+          GOOGLE_SERVICE_ACCOUNT_KEY: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_KEY }}
+          GOOGLE_SHEET_ID: ${{ secrets.GOOGLE_SHEET_ID }}
+        run: node scripts/sync-sheet.mjs

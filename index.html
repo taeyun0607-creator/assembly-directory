@@ -150,9 +150,13 @@
     async function loadData() {
       const notice = document.getElementById('notice');
       try {
-        const res = await fetch('./data.json', { cache: 'no-cache' });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const json = await res.json();
+        // 구글 Apps Script 웹앱에서는 서버가 시트 데이터를 window.__ASSEMBLY_DATA__로 넣어 준다
+        let json = window.__ASSEMBLY_DATA__;
+        if (!json) {
+          const res = await fetch('./data.json', { cache: 'no-cache' });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          json = await res.json();
+        }
 
         members = (json.members || []).map(m => {
           const name = m.name || '';
