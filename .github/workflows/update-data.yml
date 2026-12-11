@@ -46,3 +46,14 @@ jobs:
           GOOGLE_SERVICE_ACCOUNT_KEY: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_KEY }}
           GOOGLE_SHEET_ID: ${{ secrets.GOOGLE_SHEET_ID }}
         run: node scripts/sync-sheet.mjs
+
+      # 사람이 구글 시트에서 고친 연락처를 contacts.json에도 반영한다 (GitHub 페이지용)
+      - name: Commit contacts.json mirrored from Google Sheet
+        run: |
+          git add contacts.json
+          if git diff --staged --quiet; then
+            echo "연락처 변경 사항이 없습니다."
+          else
+            git commit -m "chore: mirror contacts from Google Sheet"
+            git push
+          fi
